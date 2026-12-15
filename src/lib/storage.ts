@@ -1,8 +1,5 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { randomUUID } from "node:crypto";
-
-export const STORAGE_DIR = path.resolve(process.env.STORAGE_DIR ?? "./storage");
 
 const TYPES: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -19,17 +16,47 @@ export const CONTENT_TYPES: Record<string, string> = {
   pdf: "application/pdf",
 };
 
-// Prescriptions live outside /public and are only served to the admin.
-// On a serverless host, swap this for S3 / Cloudflare R2.
+function getR2Client() {
+  const accountId = process.env.R2_ACCOUNT_ID;
+  const accessKeyId = process.env.R2_ACCESS_KEY_ID;
+  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
+
+  if (!accountId || !accessKeyId || !secretAccessKey) {
+    throw new Error("Missing R2 environment variables.");
+  }
+
+  return new S3Client({
+    region: "auto",
+    endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+    credentials: {
+      accessKeyId,
+      secretAccessKey,
+    },
+  });
+}
+
+// Prescriptions are stored in a private R2 bucket rather than local disk.
 export async function savePrescription(
   file: File,
 ): Promise<{ name: string } | { error: string }> {
   const ext = TYPES[file.type];
   if (!ext) return { error: "Prescription must be a JPG, PNG, WebP or PDF file." };
   if (file.size > MAX_BYTES) return { error: "Prescription file must be under 5 MB." };
-  const dir = path.join(STORAGE_DIR, "prescriptions");
-  await mkdir(dir, { recursive: true });
-  const name = `${randomUUID()}.${ext}`;
-  await writeFile(path.join(dir, name), Buffer.from(await file.arrayBuffer()));
-  return { name };
+
+  const bucket = process.env.R2_BUCKET;
+  if (!bucket) return { error: "Storage bucket is not configured." };
+
+  const key = `prescriptions/${randomUUID()}.${ext}`;
+  const body = Buffer.from(await file.arrayBuffer());
+
+  await getR2Client().send(
+    new PutObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      Body: body,
+      ContentType: file.type,
+    }),
+  );
+
+  return { name: key };
 }
