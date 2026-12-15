@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Pharmacy Store
 
 An online shop for medicines and hospital equipment: customers pay, you deliver.
@@ -81,3 +82,7 @@ serverless host (for example Vercel) swap `src/lib/storage.ts` for S3 or Cloudfl
 * Higher order volume: switch email to SMS or the WhatsApp Business API, and add courier API dispatch.
 * Several staff: add individual admin accounts (currently one shared password).
 * Stock is already tracked per batch, so connecting to a POS or accounting system later is mostly an import/export job.
+=======
+# FeldufPharmacy
+Sophisticated Pharmaceutical website created by the Codenojutsu Organization
+>>>>>>> 12b225e4facd4d63ffd176c783d363e31a18279f
