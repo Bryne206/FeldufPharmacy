@@ -1,0 +1,181 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ProductKind {
+  MEDICINE
+  EQUIPMENT
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  PROCESSING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  PAYSTACK
+  PAY_ON_DELIVERY
+  BANK_TRANSFER
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+}
+
+enum PostKind {
+  NEWS
+  PROMO
+}
+
+enum QuoteStatus {
+  NEW
+  CONTACTED
+  CLOSED
+}
+
+model Category {
+  id       String      @id @default(cuid())
+  name     String
+  slug     String      @unique
+  kind     ProductKind
+  products Product[]
+}
+
+model Product {
+  id                   String      @id @default(cuid())
+  name                 String
+  slug                 String      @unique
+  kind                 ProductKind
+  description          String      @default("")
+  brand                String?
+  packSize             String? // e.g. "Box of 20 tablets"
+  strength             String? // e.g. "500mg"
+  specs                Json? // equipment specs: { "Power": "220V", ... }
+  warrantyMonths       Int?
+  priceMinor           Int // pesewas (GHS x 100)
+  compareAtMinor       Int?
+  requiresPrescription Boolean     @default(false)
+  quoteOnly            Boolean     @default(false) // hide cart, show "Request a quote"
+  published            Boolean     @default(true)
+  imageUrl             String?
+  categoryId           String
+  category             Category    @relation(fields: [categoryId], references: [id])
+  batches              Batch[]
+  orderItems           OrderItem[]
+  quotes               QuoteRequest[]
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+
+  @@index([categoryId])
+  @@index([published, kind])
+  @@index([brand])
+}
+
+// One row per batch (medicines) or per serial / delivery lot (equipment).
+// Available stock = sum of quantity over non-expired batches.
+model Batch {
+  id         String    @id @default(cuid())
+  productId  String
+  product    Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  batchNo    String
+  serialNo   String?
+  expiryDate DateTime?
+  quantity   Int
+  createdAt  DateTime  @default(now())
+
+  @@index([productId, expiryDate])
+}
+
+model DeliveryZone {
+  id             String  @id @default(cuid())
+  name           String
+  feeMinor       Int
+  freeOverMinor  Int? // free delivery when subtotal reaches this
+  active         Boolean @default(true)
+  sortOrder      Int     @default(0)
+  orders         Order[]
+}
+
+model Order {
+  id               String        @id @default(cuid())
+  reference        String        @unique
+  status           OrderStatus
+  paymentMethod    PaymentMethod
+  paymentStatus    PaymentStatus @default(UNPAID)
+  paidAt           DateTime?
+  customerName     String
+  phone            String
+  email            String
+  address          String
+  notes            String?
+  zoneId           String
+  zone             DeliveryZone  @relation(fields: [zoneId], references: [id])
+  subtotalMinor    Int
+  deliveryMinor    Int
+  totalMinor       Int
+  prescriptionFile String?
+  items            OrderItem[]
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([status, createdAt])
+  @@index([email])
+}
+
+model OrderItem {
+  id             String  @id @default(cuid())
+  orderId        String
+  order          Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId      String
+  product        Product @relation(fields: [productId], references: [id])
+  name           String // snapshot at time of order
+  unitPriceMinor Int
+  quantity       Int
+  allocations    Json? // [{ batchId, qty }] so stock can be restored on cancel
+}
+
+model QuoteRequest {
+  id           String      @id @default(cuid())
+  name         String
+  organisation String?
+  phone        String
+  email        String?
+  message      String
+  quantity     Int?
+  productId    String?
+  product      Product?    @relation(fields: [productId], references: [id])
+  status       QuoteStatus @default(NEW)
+  createdAt    DateTime    @default(now())
+}
+
+// News articles and promotions, managed in the admin area.
+model Post {
+  id          String    @id @default(cuid())
+  kind        PostKind  @default(NEWS)
+  title       String
+  slug        String    @unique
+  summary     String    @default("") // short text for cards and the banner
+  body        String    @default("") // plain text; blank line = new paragraph
+  imageUrl    String?
+  ctaLabel    String? // optional button, e.g. "Shop now"
+  ctaUrl      String? // e.g. /shop?kind=MEDICINE or https://wa.me/...
+  published   Boolean   @default(false)
+  showBanner  Boolean   @default(false) // show in the bar at the very top of the site
+  startsAt    DateTime? // promos: visible from this date
+  endsAt      DateTime? // promos: hidden after this date
+  publishedAt DateTime  @default(now())
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([published, kind, publishedAt])
+}
